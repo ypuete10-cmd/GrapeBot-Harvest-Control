@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>GrapeBot — Harvest Control</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/roslib@1/build/roslib.min.js"></script>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f4f6f4; color: #223; }
+  header { background: #1b5e20; color: #fff; padding: 14px 20px;
+           display: flex; justify-content: space-between; align-items: center; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+
+  .stats { display: flex; gap: 10px; padding: 14px 20px 6px; flex-wrap: wrap; }
+  .card { background: #fff; border-radius: 8px; padding: 10px 14px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); min-width: 100px; }
+  .card .num { font-size: 1.2rem; font-weight: 700; }
+  .card .lbl { color: #667; font-size: .68rem; text-transform: uppercase; }
+
+  .sensors { display: flex; gap: 8px; padding: 6px 20px; flex-wrap: wrap;
+             background: #e8f0e8; border-bottom: 1px solid #d5e0d5; }
+  .sensors .card { min-width: 115px; padding: 6px 10px; }
+  .sensors .num { font-size: .95rem; font-family: ui-monospace, monospace; }
+
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+         margin-right: 5px; background: #c00; }
+  .dot.ok { background: #2e7d32; }
+  .dot.warn { background: #f9a825; }
+
+  .season-tag {
+    background: #fff3e0; color: #e65100; font-size: .72rem; font-weight: 600;
+    padding: 2px 8px; border-radius: 10px; margin-left: 10px;
+  }
+
+  .cam-wrapper {
+    position: relative;
+    width: 100%;
+    padding-bottom: 75%;
+    height: 0;
+    overflow: hidden;
+    background: #000;
+    border-radius: 6px;
+  }
+  .cam-wrapper #cam {
+    position: absolute;
+    object-fit: cover;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    border: none;
+  }
+
+  /* Detection overlay on camera */
+  .det-box {
+    position: absolute;
+    top: 30%; left: 36%;
+    width: 28%; height: 36%;
+    border: 3px solid #2e7d32;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  .cand {
+    position: absolute;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.92);
+    border: 2px solid #666;
+    color: #333;
+    font-size: .66rem; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .cand.sel {
+    background: #ffeb3b; border-color: #1b5e20;
+    width: 22px; height: 22px; font-size: .74rem;
+    box-shadow: 0 0 6px rgba(0,0,0,.35);
+  }
+  .det-label {
+    position: absolute;
+    top: 24%; left: 36%;
+    background: #fff;
+    color: #1b5e20;
+    font-weight: 600;
+    font-size: .82rem;
+    padding: 2px 8px;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+
+  .cam-wrapper.correcting { cursor: crosshair; }
+  .cam-wrapper.correcting #cam { opacity: .85; }
+  .corr-mark {
+    position: absolute; width: 18px; height: 18px;
+    border: 3px solid #d32f2f; border-radius: 50%;
+    background: rgba(211,47,47,.25);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  .drive-row { display: grid; grid-template-columns: 1fr 300px; gap: 14px;
+               padding: 10px 20px; }
+  @media (max-width: 900px) { .drive-row { grid-template-columns: 1fr; } main { grid-template-columns: 1fr; } }
+
+  .pad { display: grid; grid-template-columns: repeat(3, 72px); gap: 5px;
+         justify-content: center; padding: 8px; }
+  .pad button { height: 50px; font-size: 20px; border: 0; border-radius: 8px;
+                background: #1b5e20; color: #fff; touch-action: none; cursor: pointer; }
+  .pad button:active { background: #f9a825; }
+  #stop { background: #b71c1c; grid-column: 2; }
+
+  .wp-controls { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .wp-controls button { padding: 7px 12px; border: none; border-radius: 6px; cursor: pointer; color: #fff; font-size: 12px; }
+  #wp-save { background: #2e7d32; }
+  #wp-clear { background: #c62828; }
+  #wp-run { background: #1565c0; }
+  #wp-stop { background: #ef6c00; }
+  #wp-count { align-self: center; font-size: 12px; color: #555; }
+
+  /* Teaching / correction panel */
+  .teach-row { display: grid; grid-template-columns: 1fr; gap: 14px;
+               padding: 0 20px 10px; }
+  .teach-row .card { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  .teach-row .card .teach-info { flex: 1; min-width: 200px; }
+  .teach-row .card .teach-info b { color: #1b5e20; }
+  .teach-row .card .teach-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .teach-row .card .teach-actions button {
+    padding: 9px 16px; border: 0; border-radius: 6px; cursor: pointer; color: #fff;
+    font-size: .88rem; font-weight: 500; transition: opacity .15s;
+  }
+  .teach-row .card .teach-actions button:hover { opacity: .85; }
+  .teach-row .card .teach-actions .btn-cor { background: #1565c0; }
+  .teach-row .card .teach-actions .btn-sub { background: #2e7d32; }
+  .teach-row .card .teach-meta {
+    color: #667; font-size: .82rem; margin-top: 6px;
+    display: flex; gap: 18px; flex-wrap: wrap;
+  }
+  .teach-row .card .teach-meta span { display: flex; align-items: center; gap: 4px; }
+  .teach-row .card .teach-meta .up { color: #2e7d32; font-weight: 600; }
+
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 20px 20px; }
+
+  #map { height: 420px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+         background: #e8ede8;
+         background-image:
+           linear-gradient(rgba(180,190,180,0.2) 1px, transparent 1px),
+           linear-gradient(90deg, rgba(180,190,180,0.2) 1px, transparent 1px);
+         background-size: 24px 24px; }
+  .map-legend {
+    position: absolute; top: 10px; right: 10px; z-index: 500;
+    background: rgba(255,255,255,.92); padding: 8px 12px; border-radius: 6px;
+    font-size: .78rem; display: inline-block;
+    box-shadow: 0 1px 4px rgba(0,0,0,.12); pointer-events: none;
+  }
+  .map-legend .lg { display: flex; align-items: center; gap: 5px; margin: 2px 0; }
+  .map-legend .lg span { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  table { width: 100%; border-collapse: collapse; background: #fff;
+          border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+          font-size: .85rem; }
+  th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #eee; }
+  th { background: #1b5e20; color: #fff; font-size: .78rem; }
+  tr.diseased td { background: #fff3e0; }
+  tr.corrected td { background: #fffde7; }
+  tr.retrained td { background: #e3f2fd; }
+  tr.lowconf td { background: #ffe0b2; animation: pulse 1.6s ease-in-out infinite; }
+  tr.flagged td:first-child { box-shadow: inset 3px 0 0 #7b1fa2; }
+  tr.flagged td:first-child::before { content: "\1F6A9 "; }
+  tbody#tbody tr { cursor: pointer; }
+  @keyframes pulse { 0%,100% { background:#ffe0b2; } 50% { background:#ffcc80; } }
+  .btn-sub.pending { animation: btnpulse 1.2s ease-in-out infinite; }
+  @keyframes btnpulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+  .badge { padding: 2px 7px; border-radius: 10px; font-size: .72rem; font-weight: 600; }
+  .b-stem     { background: #e8f5e9; color: #2e7d32; }
+  .b-corrected { background: #fffde7; color: #f9a825; }
+  .b-retrained { background: #e3f2fd; color: #1565c0; }
+</style>
+<base target="_blank">
+</head>
+<body>
+
+<header>
+  <h1>GrapeBot Harvest Control — Row <input id="row-num" type="number" min="1" value="3" style="width:44px;font-size:1rem;font-weight:700;padding:1px 4px;border:1px solid #a5d6a7;border-radius:4px;background:#fff;color:#1b5e20;text-align:center">
+    <select id="season-sel" style="font-size:.72rem;font-weight:600;padding:2px 6px;border:0;border-radius:10px;background:#fff3e0;color:#e65100;margin-left:10px;cursor:pointer">
+      <option>Season 1 (Baseline)</option>
+      <option>Season 2 (Retrained)</option>
+    </select>
+    <span class="season-tag" style="background:#e3f2fd;color:#1565c0">Mode: Autonomous — supervised</span></h1>
+  <div>
+    <span class="dot" id="ros-dot"></span>
+    <span id="ros-status">connecting…</span>
+    · Mission: <b id="mission">Row-3-Auto-Harvest</b>
+    · <span id="updated">updated —</span>
+  </div>
+</header>
+
+<!-- Stat cards: research metrics from study plan -->
+<div class="stats">
+  <div class="card"><div class="num">17</div><div class="lbl">Clusters found</div></div>
+  <div class="card"><div class="num" style="color:#2e7d32">14</div><div class="lbl">Cut OK</div></div>
+  <div class="card"><div class="num" style="color:#f9a825">2</div><div class="lbl">Corrected</div></div>
+  <div class="card"><div class="num" style="color:#b71c1c">1</div><div class="lbl">Missed</div></div>
+  <div class="card"><div class="num">4.2 mm</div><div class="lbl">3D Loc. error</div></div>
+  <div class="card"><div class="num">82%</div><div class="lbl">Cut success</div></div>
+  <div class="card"><div class="num">18 s</div><div class="lbl">Cycle / vine</div></div>
+  <div class="card"><div class="num">3%</div><div class="lbl">Fruit damage</div></div>
+</div>
+
+<!-- Sensor strip: row-based positioning, ToF depth, trellis posts -->
+<div class="sensors">
+  <div class="card"><div class="num">Row 3, Post 5</div><div class="lbl">Position tag</div></div>
+  <div class="card"><div class="num">0.72 m</div><div class="lbl">ToF Depth (Z)</div></div>
+  <div class="card"><div class="num">12.4 m</div><div class="lbl">Row distance</div></div>
+  <div class="card"><div class="num">6 / 8</div><div class="lbl">Trellis posts</div></div>
+  <div class="card"><div class="num">24.1°C</div><div class="lbl">Temp</div></div>
+  <div class="card"><div class="num">68%</div><div class="lbl">Humidity</div></div>
+  <div class="card">
+    <label style="font-size:.68rem;color:#667;text-transform:uppercase">Last detection</label>
+    <div class="val" style="font-weight:600;color:#1b5e20;font-size:.95rem">Stem · 92%</div>
+    <div id="scan-status" style="font-size:11px;color:#4caf50">Done</div>
+  </div>
+</div>
+
+<!-- Camera + drive controls -->
+<div class="drive-row">
+  <div class="cam-wrapper">
+    <div style="position:absolute;top:6px;left:6px;z-index:5;background:rgba(255,255,255,.88);font-size:.7rem;padding:2px 8px;border-radius:6px;color:#1b5e20;font-weight:600">Operator view — supervise &amp; correct</div>
+    <img id="cam" src="field.jpg" alt="Camera">
+    <div class="det-box"></div>
+    <div class="cand" style="top:24%;left:49%">1</div>
+    <div class="cand sel" style="top:30%;left:49%">2</div>
+    <div class="cand" style="top:36%;left:49%">3</div>
+    <div class="det-label">stem: 92% · 3 candidates</div>
+  </div>
+
+  <div class="card" style="position:relative">
+    <div class="lbl" style="margin-bottom:6px">Arm jog (hold)</div>
+    <div class="pad" style="grid-template-columns: 30px 66px 66px; gap: 6px; align-items: center;">
+      <span style="font-size:.72rem;color:#667;text-align:right">X</span><button id="jx-" data-axis="x" data-dir="-1">−</button><button id="jx+" data-axis="x" data-dir="1">+</button>
+      <span style="font-size:.72rem;color:#667;text-align:right">Y</span><button id="jy-" data-axis="y" data-dir="-1">−</button><button id="jy+" data-axis="y" data-dir="1">+</button>
+      <span style="font-size:.72rem;color:#667;text-align:right">Z</span><button id="jz-" data-axis="z" data-dir="-1">−</button><button id="jz+" data-axis="z" data-dir="1">+</button>
+      <span></span><button id="stop" style="grid-column: 2 / 4; height: 38px;">■ STOP</button><span></span>
+    </div>
+    <div class="wp-controls">
+      <button id="wp-save">Mark Row Start</button>
+      <button id="wp-end" style="background:#6a1b9a;">Mark Row End</button>
+      <button id="wp-clear">Clear Marks</button>
+      <button id="wp-run">Run Row</button>
+      <button id="wp-stop">E-Stop</button>
+      <button id="ai-scan" style="background: #7b1fa2;">Scan Cluster</button>
+      <button id="clear-log" style="background: #d32f2f;">Clear Log</button>
+      <span id="wp-count">0 rows marked</span>
+    </div>
+  </div>
+</div>
+
+<!-- Teaching / correction panel — DAgger-style loop -->
+<div class="teach-row">
+  <div class="card">
+    <div class="teach-info">
+      <div class="lbl" style="margin-bottom:4px">Human correction — DAgger teaching loop</div>
+      <div>Detection: <b>stem · 92%</b> &nbsp;|&nbsp; Position: <b>Row 3, Post 5</b></div>
+      <div>Suggested cut point: <b>stem-base (rank 2 of 3)</b> &nbsp;|&nbsp; 3D error: <b>4.2 mm</b> &nbsp;|&nbsp; Approach: <b>12°</b></div>
+      <div style="margin-top:4px;font-size:.82rem">Status: <span id="approach-status" style="color:#1565c0;font-weight:600">Approaching cut point… ~2 s — corrections accepted</span></div>
+    </div>
+    <div class="teach-actions">
+      <button class="btn-cor">Correct cut point</button>
+      <button class="btn-sub">Submit correction</button>
+      <label style="display:flex;align-items:center;gap:4px;font-size:.78rem;color:#667;cursor:pointer">
+        <input type="checkbox" id="recut-toggle" checked> Re-cut on correction
+      </label>
+      <span id="pend-badge" style="display:none;font-size:.75rem;color:#e65100;font-weight:600;">1 correction pending</span>
+    </div>
+    <div class="teach-meta">
+      <span>Corrections this session: <b id="cor-count">14</b></span>
+      <span>Retraining set: <b>127</b> corrections</span>
+      <span>Accuracy trend: <span class="up">61% → 88%</span></span>
+      <span>Confidence gate: hold &amp; ask below <input type="number" id="conf-gate" value="70" min="50" max="99" style="width:42px;font-size:.8rem"> % · timeout 30 s → skip · <b>Holds this session: 2</b></span>
+    </div>
+  </div>
+</div>
+
+<!-- Map + harvest log -->
+<main>
+  <div style="position:relative">
+    <div id="map"></div>
+    <div class="map-legend">
+      <div style="font-weight:600;margin-bottom:4px">Vine status</div>
+      <div class="lg"><span style="background:#2e7d32"></span> Cut OK</div>
+      <div class="lg"><span style="background:#f9a825"></span> Corrected</div>
+      <div class="lg"><span style="background:#b71c1c"></span> Missed</div>
+      <div class="lg"><span style="background:#9e9e9e"></span> Pending</div>
+      <div style="margin-top:6px;font-weight:600">Landmarks</div>
+      <div class="lg"><span style="background:#5d4037;border-radius:2px"></span> Trellis post</div>
+    </div>
+  </div>
+
+  <div style="position:relative">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Pos. tag</th><th>Time</th><th>Detection</th><th>Conf.</th>
+          <th>3D err</th><th>Cut</th><th>Corr.</th><th>In set</th>
+        </tr>
+      </thead>
+      <tbody id="tbody" title="Click a row to flag / unflag as incorrect (post-cut correction)">
+        <tr>
+          <td>17</td><td>R3-P5</td><td>14:11</td>
+          <td><span class="badge b-stem">stem</span></td>
+          <td>92%</td><td>4.2 mm</td><td>OK</td><td>—</td><td>—</td>
+        </tr>
+        <tr>
+          <td>16</td><td>R3-P5</td><td>14:09</td>
+          <td><span class="badge b-stem">stem</span></td>
+          <td>88%</td><td>3.8 mm</td><td>OK</td><td>—</td><td>—</td>
+        </tr>
+        <tr class="lowconf">
+          <td>15</td><td>R3-P4</td><td>14:06</td>
+          <td><span class="badge b-stem">stem ⚠</span></td>
+          <td>61%</td><td>11.2 mm</td><td>miss</td><td>yes</td><td>yes</td>
+        </tr>
+        <tr class="corrected">
+          <td>14</td><td>R3-P4</td><td>14:04</td>
+          <td><span class="badge b-stem">stem</span></td>
+          <td>55%</td><td>8.5 mm</td><td>OK</td><td>yes</td><td>yes</td>
+        </tr>
+        <tr>
+          <td>13</td><td>R3-P3</td><td>14:01</td>
+          <td><span class="badge b-stem">stem</span></td>
+          <td>95%</td><td>2.1 mm</td><td>OK</td><td>—</td><td>—</td>
+        </tr>
+        <tr>
+          <td>12</td><td>R3-P3</td><td>13:58</td>
+          <td><span class="badge b-stem">stem</span></td>
+          <td>91%</td><td>3.4 mm</td><td>OK</td><td>—</td><td>—</td>
+        </tr>
+        <tr class="retrained">
+          <td>11</td><td>R3-P2</td><td>13:55</td>
+          <td><span class="badge b-retrained">stem</span></td>
+          <td>93%</td><td>2.8 mm</td><td>OK</td><td>—</td><td>retrained</td>
+        </tr>
+        <tr class="retrained">
+          <td>10</td><td>R3-P2</td><td>13:52</td>
+          <td><span class="badge b-retrained">stem</span></td>
+          <td>89%</td><td>3.1 mm</td><td>OK</td><td>—</td><td>retrained</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ---------- ROS live sensors + drive (mockup-safe) ----------
+let ros = null;
+try {
+  ros = new ROSLIB.Ros({ url: 'ws://' + location.hostname + ':9090' });
+} catch (e) { }
+
+const dot = document.getElementById('ros-dot'), rstat = document.getElementById('ros-status');
+if (ros) {
+  ros.on('connection', () => { dot.className = 'dot ok'; rstat.textContent = 'robot connected'; });
+  ros.on('error',      () => { dot.className = 'dot';    rstat.textContent = 'ROS error'; });
+  ros.on('close',      () => { dot.className = 'dot ok'; rstat.textContent = 'demo mode (offline)'; });
+} else {
+  dot.className = 'dot ok';
+  rstat.textContent = 'demo mode (offline)';
+}
+
+let jog = { x: 0, y: 0, z: 0 }, autonomous = false;
+let armJog = null;
+if (ros) {
+  armJog = new ROSLIB.Topic({ ros, name: '/arm/jog', messageType: 'geometry_msgs/Twist' });
+}
+const spd = () => 0.4; // fixed jog speed (slider removed from UI)
+function applyJog() {
+  if (armJog) armJog.publish(new ROSLIB.Message({
+    linear: { x: jog.x * spd(), y: jog.y * spd(), z: jog.z * spd() },
+    angular: { x: 0, y: 0, z: 0 }
+  }));
+}
+const stopD = () => { jog.x = 0; jog.y = 0; jog.z = 0; };
+function bindJog(id, axis, dir) {
+  const b = document.getElementById(id);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); jog[axis] = dir; applyJog(); });
+  b.addEventListener('pointerup', stopD);
+  b.addEventListener('pointerleave', stopD);
+}
+bindJog('jx-', 'x', -1); bindJog('jx+', 'x', 1);
+bindJog('jy-', 'y', -1); bindJog('jy+', 'y', 1);
+bindJog('jz-', 'z', -1); bindJog('jz+', 'z', 1);
+document.getElementById('stop').addEventListener('pointerdown', stopD);
+window.addEventListener('blur', stopD);
+
+const keys = { w: false, a: false, s: false, d: false, r: false, f: false, ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+document.addEventListener('keydown', (e) => {
+  if (keys.hasOwnProperty(e.key)) { keys[e.key] = true; e.preventDefault(); updateKeyboardCmd(); }
+});
+document.addEventListener('keyup', (e) => {
+  if (keys.hasOwnProperty(e.key)) { keys[e.key] = false; e.preventDefault(); updateKeyboardCmd(); }
+});
+function updateKeyboardCmd() {
+  jog.x = (keys.d || keys.ArrowRight ? 1 : 0) - (keys.a || keys.ArrowLeft ? 1 : 0);
+  jog.y = (keys.w || keys.ArrowUp ? 1 : 0) - (keys.s || keys.ArrowDown ? 1 : 0);
+  jog.z = (keys.r ? 1 : 0) - (keys.f ? 1 : 0);
+  applyJog();
+}
+
+if (ros) {
+  const wpSave = new ROSLIB.Topic({ ros, name: '/waypoint/save', messageType: 'std_msgs/Empty' });
+  const wpClear = new ROSLIB.Topic({ ros, name: '/waypoint/clear', messageType: 'std_msgs/Empty' });
+  const wpRun = new ROSLIB.Topic({ ros, name: '/waypoint/run', messageType: 'std_msgs/Bool' });
+  const wpStop = new ROSLIB.Topic({ ros, name: '/waypoint/stop', messageType: 'std_msgs/Bool' });
+  document.getElementById('wp-save').addEventListener('click', () => { wpSave.publish(new ROSLIB.Message({})); });
+  document.getElementById('wp-end').addEventListener('click', () => console.log('Mark row END (demo)'));
+  document.getElementById('wp-clear').addEventListener('click', () => wpClear.publish(new ROSLIB.Message({})));
+  document.getElementById('wp-run').addEventListener('click', () => { autonomous = true; wpRun.publish(new ROSLIB.Message({ data: true })); });
+  document.getElementById('wp-stop').addEventListener('click', () => { autonomous = false; wpStop.publish(new ROSLIB.Message({ data: false })); });
+  const aiScan = new ROSLIB.Topic({ ros, name: '/ai/scan_trigger', messageType: 'std_msgs/Empty' });
+  document.getElementById('ai-scan').addEventListener('click', () => {
+    const status = document.getElementById('scan-status');
+    status.textContent = 'Scanning...'; status.style.color = '#ff9800';
+    aiScan.publish(new ROSLIB.Message({}));
+    setTimeout(refresh, 1500);
+  });
+} else {
+  document.getElementById('wp-save').addEventListener('click', () => console.log('Mark row ' + document.getElementById('row-num').value + ' START (demo)'));
+  document.getElementById('wp-end').addEventListener('click', () => console.log('Mark row ' + document.getElementById('row-num').value + ' END (demo)'));
+  document.getElementById('wp-clear').addEventListener('click', () => console.log('CLEAR (demo)'));
+  document.getElementById('wp-run').addEventListener('click', () => { autonomous = true; console.log('RUN (demo)'); });
+  document.getElementById('wp-stop').addEventListener('click', () => { autonomous = false; console.log('STOP (demo)'); });
+  document.getElementById('ai-scan').addEventListener('click', () => {
+    const status = document.getElementById('scan-status');
+    status.textContent = 'Scanning... (demo)'; status.style.color = '#ff9800';
+    setTimeout(() => { status.textContent = 'Done (demo)'; status.style.color = '#4caf50'; }, 1500);
+  });
+}
+
+document.getElementById('clear-log').addEventListener('click', () => {
+  if (confirm('Clear all scan results?')) {
+    fetch('/api/clear', { method: 'POST' }).then(() => refresh()).catch(() => {});
+  }
+});
+
+if (ros) {
+  new ROSLIB.Topic({ ros, name: '/fix', messageType: 'sensor_msgs/NavSatFix' }).subscribe(m => {});
+  new ROSLIB.Topic({ ros, name: '/odometry/filtered', messageType: 'nav_msgs/Odometry' }).subscribe(m => {});
+  new ROSLIB.Topic({ ros, name: '/env/temperature', messageType: 'sensor_msgs/Temperature' }).subscribe(m => {});
+  new ROSLIB.Topic({ ros, name: '/env/humidity', messageType: 'sensor_msgs/RelativeHumidity' }).subscribe(m => {});
+  new ROSLIB.Topic({ ros, name: '/plant_health', messageType: 'std_msgs/String' }).subscribe(m => {});
+}
+
+// ---------- Vineyard map with row-based layout + trellis posts ----------
+const map = L.map('map').setView([1.35044, 103.6825], 19);
+
+// Vine data: [lat, lon, color, label, popup]
+const vines = [
+  [1.35040, 103.68230, '#2e7d32', 'Vine R3-P1', 'cut OK · 2.1 mm'],
+  [1.350405, 103.68233, '#2e7d32', 'Vine R3-P1', 'cut OK · 2.8 mm'],
+  [1.35041, 103.68236, '#2e7d32', 'Vine R3-P2', 'cut OK · 3.1 mm · retrained'],
+  [1.350415, 103.682385, '#2e7d32', 'Vine R3-P2', 'cut OK · 2.8 mm · retrained'],
+  [1.35042, 103.68241, '#f9a825', 'Vine R3-P3', 'corrected · 8.5 mm'],
+  [1.350425, 103.682435, '#2e7d32', 'Vine R3-P3', 'cut OK · 3.4 mm'],
+  [1.35043, 103.68246, '#f9a825', 'Vine R3-P4', 'corrected · 11.2 mm'],
+  [1.350435, 103.682485, '#b71c1c', 'Vine R3-P4', 'missed · 14.3 mm'],
+  [1.35044, 103.68251, '#2e7d32', 'Vine R3-P5', 'cut OK · 4.2 mm'],
+  [1.350445, 103.682535, '#2e7d32', 'Vine R3-P5', 'cut OK · 3.8 mm'],
+  [1.35045, 103.68256, '#9e9e9e', 'Vine R3-P6', 'pending'],
+  [1.350455, 103.682585, '#9e9e9e', 'Vine R3-P6', 'pending'],
+  [1.35046, 103.68261, '#9e9e9e', 'Vine R3-P7', 'pending'],
+  [1.350465, 103.682635, '#9e9e9e', 'Vine R3-P7', 'pending'],
+  [1.35047, 103.68266, '#9e9e9e', 'Vine R3-P8', 'pending'],
+];
+vines.forEach(([lat, lon, col, name, st]) => {
+  L.circleMarker([lat, lon], { radius: 8, color: col, fillColor: col, fillOpacity: 0.85 })
+    .addTo(map).bindPopup('<b>' + name + '</b><br>' + st);
+});
+
+// Trellis posts (square markers, brown)
+const posts = [
+  [1.350395, 103.68228], [1.35043, 103.68245],
+  [1.350465, 103.68262], [1.35050, 103.68279],
+];
+posts.forEach(([lat, lon]) => {
+  L.rectangle([[lat - 0.000008, lon - 0.000008], [lat + 0.000008, lon + 0.000008]], {
+    color: '#5d4037', fillColor: '#5d4037', fillOpacity: 0.9, weight: 1
+  }).addTo(map).bindPopup('Trellis post');
+});
+
+// Row boundary line
+const rowLine = [[1.350395, 103.68228], [1.35050, 103.68279]];
+L.polyline(rowLine, { color: '#1b5e20', weight: 2, dashArray: '6,6', opacity: 0.6 }).addTo(map);
+
+async function refresh() {
+  try {
+    const [r, s] = await Promise.all([fetch('/api/results'), fetch('/api/stats')]);
+    const data = await r.json(), stats = await s.json();
+    document.getElementById('mission').textContent = stats.mission;
+    document.getElementById('updated').textContent = 'updated ' + stats.updated;
+  } catch (e) {
+    const d = new Date();
+    document.getElementById('updated').textContent = 'updated ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+}
+// Demo: correct-cut-point mode — click "Correct cut point", then click the image
+const camWrap = document.querySelector('.cam-wrapper');
+let correcting = false;
+document.querySelector('.btn-cor').addEventListener('click', () => {
+  correcting = !correcting;
+  camWrap.classList.toggle('correcting', correcting);
+  const recut = document.getElementById('recut-toggle').checked;
+  if (correcting) {
+    if (recut) approach.hold();
+    else approach.note('Correction mode (no re-cut) — robot keeps working', '#667788', 2500);
+  } else approach.run();
+  document.querySelector('.btn-cor').textContent = correcting ? 'Click the true cut point… (cancel)' : 'Correct cut point';
+});
+camWrap.addEventListener('click', e => {
+  if (!correcting) return;
+  const rect = camWrap.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width) * 100;
+  const y = ((e.clientY - rect.top) / rect.height) * 100;
+  let m = camWrap.querySelector('.corr-mark');
+  if (!m) { m = document.createElement('div'); m.className = 'corr-mark'; camWrap.appendChild(m); }
+  m.style.left = x + '%'; m.style.top = y + '%';
+  correcting = false;
+  camWrap.classList.remove('correcting');
+  document.querySelector('.btn-cor').textContent = 'Correct cut point';
+  console.log('Correction at ' + x.toFixed(1) + '%, ' + y.toFixed(1) + '% (demo) — would convert to 3D target and send to robot');
+  document.getElementById('pend-badge').style.display = '';
+  document.querySelector('.btn-sub').classList.add('pending');
+  const recut = document.getElementById('recut-toggle').checked;
+  approach.note(recut ? 'Correction received — robot holding for submit'
+                      : 'Correction received — logged only, robot continues', '#2e7d32', 3000);
+});
+
+// Demo: submit a pending correction into the retraining set
+document.querySelector('.btn-sub').addEventListener('click', () => {
+  const badge = document.getElementById('pend-badge');
+  if (badge.style.display === 'none') {
+    approach.note('No pending correction to submit', '#667788', 1500);
+    return;
+  }
+  badge.style.display = 'none';
+  document.querySelector('.btn-sub').classList.remove('pending');
+  const c = document.getElementById('cor-count');
+  c.textContent = parseInt(c.textContent, 10) + 1;
+  approach.note('Correction submitted to retraining set', '#2e7d32', 2500);
+});
+
+// Demo: click a harvest-log row to flag/unflag it as incorrect
+document.getElementById('tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr');
+  if (tr) tr.classList.toggle('flagged');
+});
+
+// Demo: cycle the approach-status line; pauses while the operator is correcting
+const approach = (function cycleApproach() {
+  const states = [
+    ['Approaching cut point… ~2 s — corrections accepted', '#1565c0', 5000],
+    ['Cutting…', '#e65100', 1500],
+    ['Done — moving to next cluster', '#2e7d32', 1500]
+  ];
+  let i = 0, mode = 'run';
+  const el = document.getElementById('approach-status');
+  function step() {
+    if (mode === 'hold') {
+      el.textContent = 'Awaiting correction — robot holding…';
+      el.style.color = '#7b1fa2';
+      setTimeout(step, 400); return;
+    }
+    if (mode === 'note') { setTimeout(step, 400); return; }
+    const [txt, col, dur] = states[i];
+    el.textContent = txt; el.style.color = col;
+    i = (i + 1) % states.length;
+    setTimeout(step, dur);
+  }
+  step();
+  return {
+    hold() { mode = 'hold'; },
+    run() { mode = 'run'; },
+    note(text, col, ms) {
+      mode = 'note';
+      el.textContent = text; el.style.color = col;
+      setTimeout(() => { mode = 'run'; i = 0; }, ms);
+    }
+  };
+})();
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
