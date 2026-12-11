@@ -1,53 +1,32 @@
 # GrapeBot Harvest Control
 
-**HMI concept prototype for supervised grape harvesting, independently adapted from the IMP-AgriBot dashboard.**
+**Independent HMI concept prototype for supervised grape harvesting, adapted from the IMP-AgriBot dashboard.**
 
-> **Prototype status — simulated sensor values only.** This repository is a laptop-based functional mockup. The detections, confidence scores, candidate cut points, position tags, depth readings, weather values, session metrics, harvest events and retraining statistics shown in the interface are illustrative. It is not an official Hokkaido University system, has not been field-deployed, and does not perform grape detection, 3D localisation, autonomous harvesting or model retraining by itself.
+> **Simulated sensor values and demonstration events only.** This is a laptop-based functional mockup, not a field-deployed harvesting system. The detection results, confidence scores, position tags, depth readings, weather values, metrics and harvest records shown in the interface are illustrative—not measured experimental results.
 
-## Overview
+## Project overview
 
-GrapeBot Harvest Control explores how an operator could supervise a grape-harvesting robot and teach it through cut-point corrections. The static web dashboard combines a camera-view mockup, candidate cut-point overlays, manual controls, a teaching panel, a vineyard map, a harvest log and retraining-dataset indicators.
+GrapeBot Harvest Control is a browser-based operator-interface prototype. It demonstrates how a human operator could review suggested grape-stem cut points, submit a correction, inspect position-tagged harvest events and identify samples marked for later review.
 
-The code runs locally in a browser. A robot connection is **not** required to inspect the interface. The current laptop mockup does not require a ROS installation.
+The project was developed independently by adapting the IMP-AgriBot Mission Control interface. It is not an official Hokkaido University implementation and does not include a working grape detector, 3D cut-point estimator, robotic harvesting controller or model-retraining pipeline.
 
-## What it simulates
+## What the prototype demonstrates
 
-- Stem detection and detection confidence.
-- Three scored/ranked candidate cut points, with one candidate highlighted as the suggestion.
-- Robot approach, cutting and correction-status messages.
-- Confidence-gated review, including a threshold, timeout and hold counter.
-- Row-and-post position tags, depth, row distance and trellis-post counts.
-- Temperature, humidity and other session values.
-- Position-tagged harvest events and per-vine map status.
-- Correction counts, retraining-set membership and baseline/retrained season labels.
+- A robot-monitoring dashboard with camera, sensor, map and event-log regions.
+- Three numbered candidate cut points with the current suggestion highlighted.
+- An interactive freehand correction flow: select **Correct cut point**, click the image and submit the pending correction.
+- A harvest log with illustrative row/post position tags, confidence values, cut outcomes and correction indicators.
+- Clickable harvest-log rows for flagging or unflagging entries.
+- A retraining-dataset view through the **In set** column, coloured log rows and summary values.
 
-**All numeric values and events are demonstration data, not measured experimental results.**
+## Operator workflow represented
 
-## Operator workflow
+1. Review the three scored/ranked candidate cut points and the suggested candidate.
+2. Correct the suggested location when necessary. The current HTML implements freehand image correction; direct one-click selection of a numbered candidate is a proposed interaction, not a completed feature.
+3. Submit the pending correction. In this mockup, submission updates the interface and session counter without writing a persistent training dataset.
+4. Review confidence, position-tagged events and retraining-set indicators in the teaching panel and harvest log.
 
-The dashboard represents the following proposed supervised-harvesting workflow:
-
-1. **Review three scored candidate cut points.** The camera overlay shows three numbered candidates along the detected stem. The enlarged yellow candidate is the current suggestion; the teaching panel identifies its rank and the detection confidence.
-2. **Correct the cut point.** In the intended one-click correction path, the operator selects the correct numbered candidate when one of the alternatives is suitable. If none is suitable, the operator chooses **Correct cut point** and clicks the true location on the image. The current HTML implements the freehand correction path; direct numbered-candidate selection remains a proposed interaction.
-3. **Submit the correction.** The operator submits the pending correction to the retraining set. In the laptop mockup this updates the interface and session correction counter only; it does not save a training sample or modify a model.
-4. **Use confidence-gated review.** The proposed policy is to proceed above the configured threshold and hold for operator review below it. After a 30-second timeout, the robot would skip the cluster for later manual inspection. The threshold, timeout and hold count are currently illustrative interface elements; the HTML does not enforce this policy.
-5. **Inspect position-tagged harvest events.** The harvest log records illustrative row/post tags, timestamps, confidence, 3D error, cut outcome and correction status. Clicking a log row in the mockup flags or unflags it for review.
-6. **Review the retraining-dataset view.** The **In set** column, coloured log rows and retraining summary show which illustrative samples are marked for retraining or associated with the retrained season. Off-season retraining is a proposed future workflow, not an implemented training pipeline.
-
-## Current implementation status
-
-| Feature | Laptop mockup status |
-|---|---|
-| Dashboard, candidate overlays, map and harvest log | Implemented with illustrative data |
-| Freehand cut-point correction and pending-correction state | Interactive in the browser |
-| Submit correction | Updates the mockup interface only |
-| Harvest-log row flagging | Interactive in the browser |
-| Direct one-click numbered-candidate selection | Proposed; not wired in the current HTML |
-| Confidence-gated hold, timeout and skip behaviour | Displayed as a concept; not enforced |
-| Persistent event or retraining-dataset storage | Not implemented |
-| Stem detection, depth estimation and cut-point scoring | Not implemented in this repository |
-| Model training or redeployment | Not implemented |
-| Robot motion, safety control and ROS communication | Requires a separately implemented and validated robot stack |
+The confidence threshold, timeout, hold counter and seasonal labels illustrate the proposed interface behaviour. The current HTML does not enforce confidence-gated robot control or perform retraining.
 
 ## Run locally
 
@@ -57,9 +36,7 @@ The dashboard represents the following proposed supervised-harvesting workflow:
 - A modern web browser
 - Internet access for the Leaflet and roslib.js CDN assets
 
-No Python packages, Node.js installation or build step are required.
-
-### Start the dashboard
+No package installation or build step is required.
 
 From the repository root, run:
 
@@ -73,47 +50,40 @@ Then open:
 http://localhost:8080
 ```
 
-Keep the terminal running while using the dashboard. Press `Ctrl+C` to stop the local server.
+Press `Ctrl+C` in the terminal to stop the server.
 
-### Try the mockup
+### Try the correction flow
 
 1. Select **Correct cut point**.
 2. Click a location in the simulated camera frame.
 3. Select **Submit correction** and observe the pending state and session counter.
-4. Click any harvest-log row to flag or unflag it.
+4. Click a harvest-log row to flag or unflag it.
 
-Robot-control buttons are not a substitute for a validated robot safety system. Without a connected robot backend, they must not be interpreted as evidence of robot operation.
+Robot-control buttons and roslib.js bindings are inherited interface elements. They do not constitute a robot backend or a validated safety system.
 
 ## Screenshots
 
 ### Teaching panel
 
-![Teaching panel showing the suggested candidate, correction controls, confidence gate and retraining summary](docs/screenshots/teaching-panel.png)
+![Teaching panel with candidate information, correction controls and illustrative review settings](docs/screenshots/teaching-panel.png)
 
-### Harvest log and retraining-dataset indicators
+### Harvest log
 
-![Harvest log showing position tags, confidence, cut outcomes, corrections and retraining-set membership](docs/screenshots/harvest-log.png)
+![Harvest log with illustrative position tags, confidence values, cut outcomes and retraining-set indicators](docs/screenshots/harvest-log.png)
 
 ## Project structure
 
 ```text
 GrapeBot-Harvest-Control/
-├── index.html                         # Dashboard HTML, CSS and JavaScript
-├── field.jpg                          # Original simulated camera-frame artwork
+├── index.html                    # Dashboard HTML, CSS and JavaScript
+├── field.jpg                     # Original simulated camera-frame artwork
 ├── README.md
 └── docs/
-    ├── GrapeBot_Operator_Manual.docx  # Concept operator manual
     └── screenshots/
         ├── teaching-panel.png
         └── harvest-log.png
 ```
 
-## Robot integration boundary
+## Scope and safety
 
-The HTML contains roslib.js topic bindings inherited from the IMP-AgriBot dashboard. Those bindings do not provide a robot stack, inference pipeline, persistent logging or safety supervisor. A real integration would require separately implemented ROS 2 nodes, message validation, connection-state handling, authenticated access where appropriate, persistent storage, and independently tested emergency-stop and fail-safe behaviour.
-
-The operator manual describes the broader proposed operating concept. Where the manual describes robot-connected behaviour, treat it as a design target rather than current laptop functionality.
-
-## Safety and research use
-
-This repository is for interface demonstration and human–robot interaction design only. Do not connect it to physical machinery without a dedicated safety review, validated emergency-stop hardware, risk assessment and controlled testing.
+This repository is intended for interface demonstration and internship portfolio review. It does not implement persistent event storage, stem detection, depth estimation, autonomous robot control, emergency-stop hardware or model training. Physical robot integration would require a separately implemented robot stack and independent safety validation.
